@@ -1,6 +1,6 @@
 [package]
 name = "sd-import-rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Import photos, videos and other files from SD cards into a photo/video library"
 repository = "https://github.com/Krabisko/sd-import-rust"
