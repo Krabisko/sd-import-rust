@@ -13,13 +13,20 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 /// Ctrl+C handler (runs on its own thread). With `--pause`, both this thread and a prompt
 /// on the main thread may be reading stdin; whichever gets the Enter exits with 130.
 pub fn cancel() -> ! {
+    CANCELLED.store(true, Ordering::SeqCst);
     println!("{}", c("\nCancelled. Partially copied files end in .part and can be deleted.", "33"));
     if PAUSE_ON_EXIT.load(Ordering::SeqCst) {
-        CANCELLED.store(true, Ordering::SeqCst);
         pause();
     }
     let _ = io::stdout().flush();
     std::process::exit(130)
+}
+
+/// After Ctrl+C the main thread stops here for good; the handler thread does the exit.
+pub fn stop_if_cancelled() {
+    while CANCELLED.load(Ordering::SeqCst) {
+        std::thread::park();
+    }
 }
 
 /// Make every later `quit` wait for Enter first (keeps a launcher's terminal window open).

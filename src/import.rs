@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::ui::{c, human, quit, yes};
+use crate::ui::{c, human, quit, stop_if_cancelled, yes};
 
 const RAW_EXT: &[&str] = &[
     "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "dng", "3fr", "iiq", "rwl",
@@ -155,6 +155,7 @@ pub fn copy_file(src: &Path, dst: &Path, progress: &mut dyn FnMut(u64)) -> io::R
         let mut fo = File::create(&tmp)?;
         let mut buf = vec![0u8; COPY_CHUNK];
         loop {
+            stop_if_cancelled();
             let n = match fi.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => n,
@@ -197,6 +198,21 @@ pub fn free_space(path: &Path) -> io::Result<u64> {
             return Err(io::Error::last_os_error());
         }
         Ok(st.f_bavail as u64 * st.f_frsize as u64)
+    }
+}
+
+/// Exclusive lock on the library folder while copying; the OS drops it when the process ends.
+/// Two imports at once could both pick the same free file name and overwrite each other.
+pub fn lock_library(library: &Path) -> io::Result<Option<File>> {
+    use std::os::fd::AsRawFd;
+    let dir = File::open(library)?;
+    // SAFETY: flock on a valid open fd.
+    if unsafe { libc::flock(dir.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(dir));
+    }
+    match io::Error::last_os_error() {
+        e if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        e => Err(e),
     }
 }
 
@@ -286,12 +302,25 @@ pub fn run_import(sources: &[PathBuf], base: &Path, library: &Path, dry_run: boo
     if !yes("\nStart import?", true) {
         quit(0);
     }
+    let _lock = match lock_library(library) {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            println!("{}", c("\nAnother import is copying into this library. Let it finish, then try again.", "31"));
+            quit(1);
+        }
+        // shortcut: a filesystem without flock imports unlocked, fine while imports run one at a time.
+        Err(e) => {
+            println!("{}", c(format!("\nCould not lock the library ({e}), continuing without."), "33"));
+            None
+        }
+    };
 
     let mut out = Outcome { copied: 0, skipped: 0, errors: Vec::new() };
     let mut claimed: HashSet<PathBuf> = HashSet::new();
     let mut prog = Progress { done: 0, total, start: Instant::now() };
 
     for file in &all {
+        stop_if_cancelled();
         let name = file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dest_dir = destination_dir(file.kind, base, split);
         if let Err(e) = fs::create_dir_all(&dest_dir) {
@@ -445,6 +474,16 @@ mod tests {
         assert_eq!(fs::read(&dst).unwrap(), data);
         assert!(!t.path().join(".dst.bin.part").exists());
         assert_eq!(fs::metadata(&dst).unwrap().modified().unwrap(), old);
+    }
+
+    #[test]
+    fn library_lock_is_exclusive() {
+        let t = TempDir::new();
+        let first = lock_library(t.path()).unwrap();
+        assert!(first.is_some());
+        assert!(lock_library(t.path()).unwrap().is_none());
+        drop(first);
+        assert!(lock_library(t.path()).unwrap().is_some());
     }
 
     #[test]
