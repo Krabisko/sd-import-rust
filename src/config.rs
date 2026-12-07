@@ -216,6 +216,18 @@ fn is_year(name: &str) -> bool {
     name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Existing import folders under `year_root` (`<YYYY>/<folder>`), newest year and date first.
+pub fn existing_imports(year_root: &Path, limit: usize) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = sorted_dirs(year_root)
+        .into_iter()
+        .filter(|y| is_year(&file_name(y)))
+        .flat_map(|y| sorted_dirs(&y))
+        .collect();
+    found.reverse();
+    found.truncate(limit);
+    found
+}
+
 /// A folder rename, (from, to).
 type Move = (PathBuf, PathBuf);
 
@@ -342,6 +354,23 @@ mod tests {
         let (cats, others) = match_categories(t.path(), &wanted);
         assert_eq!(cats, ["Personal", "02_clients", "03_events"]);
         assert_eq!(others, ["Archive"]);
+    }
+
+    #[test]
+    fn existing_imports_newest_first() {
+        let t = TempDir::new();
+        let root = t.path().join("by year");
+        for d in ["2025/2025-12-30 Old", "2026/2026-01-02", "2026/2026-11-20 Wedding", "notayear/x"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        fs::write(root.join("2026/stray.txt"), b"x").unwrap();
+        let names: Vec<String> = existing_imports(&root, 10)
+            .iter()
+            .map(|p| p.strip_prefix(&root).unwrap().display().to_string())
+            .collect();
+        assert_eq!(names, ["2026/2026-11-20 Wedding", "2026/2026-01-02", "2025/2025-12-30 Old"]);
+        assert_eq!(existing_imports(&root, 1).len(), 1);
+        assert!(existing_imports(&t.path().join("missing"), 10).is_empty());
     }
 
     #[test]

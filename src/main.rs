@@ -26,7 +26,7 @@ use chrono::{Datelike, Local, NaiveDate};
 use clap::Parser;
 
 use cards::{detect_cards, eject, Card};
-use config::{expand_path, load_config, setup, year_root};
+use config::{existing_imports, expand_path, load_config, setup, year_root};
 use desktop::{open_folder, relaunch_in_terminal};
 use import::run_import;
 use ui::{ask, c, choose, fail, notify, quit, yes};
@@ -135,11 +135,25 @@ fn main() {
 
     let cats = config.categories.clone().unwrap_or_default();
     let category = &cats[choose("Import into:", &cats, None)];
-    let name = ask("Shoot / client / event name (optional, Enter to skip)", None);
-    let date = today.format("%Y-%m-%d").to_string();
-    let folder = if name.is_empty() { date } else { format!("{date} {name}") };
     // An existing year folder is reused.
-    let base = year_root(&library.join(category)).join(today.year().to_string()).join(folder);
+    let root = year_root(&library.join(category));
+    let existing = existing_imports(&root, 9);
+    let pick = if existing.is_empty() {
+        0
+    } else {
+        // e.g. a second card from the same shoot goes into the folder made for the first one
+        let mut options = vec!["New folder".to_string()];
+        options.extend(existing.iter().map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string()));
+        choose("Folder:", &options, Some(0))
+    };
+    let base = if pick > 0 {
+        existing[pick - 1].clone()
+    } else {
+        let name = ask("Shoot / client / event name (optional, Enter to skip)", None);
+        let date = today.format("%Y-%m-%d").to_string();
+        let folder = if name.is_empty() { date } else { format!("{date} {name}") };
+        root.join(today.year().to_string()).join(folder)
+    };
 
     let outcome = run_import(&sources, &base, &library, args.dry_run);
     if args.dry_run {

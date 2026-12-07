@@ -245,14 +245,20 @@ pub fn run_import(sources: &[PathBuf], base: &Path, library: &Path, dry_run: boo
 
     let count = |k: Kind| all.iter().filter(|f| f.kind == k).count();
     let (raw, jpeg, video, other) = (count(Kind::Raw), count(Kind::Jpeg), count(Kind::Video), count(Kind::Other));
-    let split = raw > 0 && jpeg > 0;
+    // Keep the RAW/JPEG split if an earlier card already used it in this folder.
+    let already_split = ["RAW", "JPEG"].iter().any(|d| base.join("Photo").join(d).is_dir());
+    let split = (raw > 0 && jpeg > 0) || (already_split && raw + jpeg > 0);
     let total: u64 = all.iter().map(|f| f.size).sum();
 
     println!("{}", c("\nPlan", "1"));
     println!("  Destination: {}", c(base.display(), "32"));
     if split {
-        println!("  Photo/RAW   {raw:>6} files");
-        println!("  Photo/JPEG  {jpeg:>6} files");
+        if raw > 0 {
+            println!("  Photo/RAW   {raw:>6} files");
+        }
+        if jpeg > 0 {
+            println!("  Photo/JPEG  {jpeg:>6} files");
+        }
     } else if raw + jpeg > 0 {
         println!("  Photo       {:>6} files", raw + jpeg);
     }

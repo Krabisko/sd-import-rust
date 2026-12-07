@@ -14,6 +14,8 @@ Linux desktop (GNOME, KDE Plasma, COSMIC, XFCE, Cinnamon, MATE, LXQt, Hyprland, 
 ```
 
 - Asks which category to import into, plus an optional shoot, client or event name
+- Can import into an existing folder instead, e.g. a second card from the same shoot. The
+  newest folders of the chosen category are listed, and the RAW/JPEG split already there is kept
 - Reuses existing year folders and an existing `by year` or `yearly` folder, never duplicates them
 - Never deletes anything from the card. Re-runs skip files that were already imported (same size,
   plus identical first and last MB)
